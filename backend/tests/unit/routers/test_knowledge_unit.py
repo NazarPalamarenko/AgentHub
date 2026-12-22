@@ -180,6 +180,8 @@ class TestIngestWeb:
             "run_discovery_ingest",
             42,
             **kwargs["payload"],
+            user_id=as_admin.id,
+            trace_context={},
             _job_id="discovery_ingest:42",
             _queue_name=INGESTION_QUEUE,
         )

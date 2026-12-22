@@ -25,8 +25,8 @@ async function fillAndSubmit(email: string, password: string) {
 }
 
 describe("login page", () => {
-  it("redirects an anonymous visitor from home to login", async () => {
-    renderApp("/")
+  it("redirects an anonymous visitor from the protected profile to login", async () => {
+    renderApp("/profile")
 
     expect(await screen.findByRole("heading", { name: "Log in to your account" })).toBeInTheDocument()
   })
@@ -45,7 +45,7 @@ describe("login page", () => {
     expect(getToken()).toBeNull()
   })
 
-  it("successful login opens the profile", async () => {
+  it("successful login gives access to the profile", async () => {
     server.use(
       mock.post(`${BASE}/auth/login`, () =>
         HttpResponse.json({ access_token: "tok", token_type: "bearer" }),
@@ -56,6 +56,7 @@ describe("login page", () => {
 
     await fillAndSubmit("alice@example.com", "Passw0rdAA")
 
+    await userEvent.setup().click(await screen.findByRole("link", { name: "Your workspace" }))
     expect(await screen.findByRole("heading", { name: "alice" })).toBeInTheDocument()
     expect(screen.getByText(/alice@example\.com/)).toBeInTheDocument()
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25")
@@ -68,13 +69,13 @@ describe("login page", () => {
 
     renderApp("/login")
 
-    expect(await screen.findByRole("heading", { name: "alice" })).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Your workspace" })).toHaveAttribute("href", "/profile")
   })
 
   it("logging out returns to the login page", async () => {
     setToken("tok")
     server.use(mock.get(`${BASE}/users/me`, () => HttpResponse.json(alice)))
-    renderApp("/")
+    renderApp("/profile")
     await screen.findByRole("heading", { name: "alice" })
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Log out" }))

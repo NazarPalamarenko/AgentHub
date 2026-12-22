@@ -28,7 +28,7 @@ describe("email confirmation", () => {
 
     renderApp("/confirm-email/abc123")
 
-    expect(await screen.findByRole("heading", { name: "alice" })).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Your workspace" })).toHaveAttribute("href", "/profile")
     expect(tokens).toEqual(["abc123"])
     expect(getToken()).toBe("tok")
   })

@@ -1,0 +1,83 @@
+name: agenthub-prod
+x-release: &release
+  image: agenthub-backend:${RELEASE_TAG:?Set RELEASE_TAG to the Git commit}
+  env_file: !override [.env.production]
+  environment: &runtime
+    FRONTEND_URL: https://${PUBLIC_HOST:?Set PUBLIC_HOST}
+    REDIS_URL: redis://redis:6379/0
+    PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
+
+services:
+  migrate:
+    <<: *release
+    pull_policy: never
+    command: [sh, -ec, "python -m scripts.production_preflight && alembic upgrade head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+  app:
+    <<: *release
+    ports: !reset []
+    volumes: !override [hf_cache:/root/.cache/huggingface]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=4)"]
+      start_period: 180s
+  worker:
+    <<: *release
+    healthcheck:
+      test: [CMD, arq, --check, src.worker.arq_worker.WorkerSettings]
+      start_period: 180s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    volumes: !override [hf_cache:/root/.cache/huggingface]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      app: {condition: service_healthy}
+  frontend:
+    image: agenthub-frontend:${RELEASE_TAG:?Set RELEASE_TAG}
+    ports: !reset []
+  gateway:
+    image: caddy:2-alpine
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend: {condition: service_started}
+    restart: unless-stopped
+  postgres:
+    ports: !reset []
+  qdrant:
+    ports: !reset []
+  searxng:
+    ports: !reset []
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET}
+    volumes: !override [./searxng/settings.yml:/etc/searxng/settings.yml:ro]
+  llama-judge:
+    ports: !reset []
+    profiles: [local-judge]
+  prometheus:
+    ports: !reset []
+  phoenix:
+    ports: !reset []
+  grafana:
+    ports: !override ["127.0.0.1:13001:3000"]
+volumes:
+  postgres_data: {name: "${COMPOSE_PROJECT_NAME}_postgres_data"}
+  redis_data: {name: "${COMPOSE_PROJECT_NAME}_redis_data"}
+  qdrant_data: {name: "${COMPOSE_PROJECT_NAME}_qdrant_data"}
+  phoenix_data: {name: "${COMPOSE_PROJECT_NAME}_phoenix_data"}
+  prometheus_data: {name: "${COMPOSE_PROJECT_NAME}_prometheus_data"}
+  hf_cache: {name: "${COMPOSE_PROJECT_NAME}_hf_cache"}
+  grafana_data: {name: "${COMPOSE_PROJECT_NAME}_grafana_data"}
+  loki_data: {name: "${COMPOSE_PROJECT_NAME}_loki_data"}
+  alloy_data: {name: "${COMPOSE_PROJECT_NAME}_alloy_data"}
+  caddy_data:
+  caddy_config:

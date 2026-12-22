@@ -1,0 +1,110 @@
+name: AgentHub CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:run
+
+  images:
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend: ${{ steps.publish.outputs.backend }}
+      frontend: ${{ steps.publish.outputs.frontend }}
+    env:
+      RELEASE_TAG: ${{ github.sha }}
+      PUBLIC_HOST: staging.example.invalid
+      SEARXNG_SECRET: ci-only-search-secret
+      COMPOSE_FILE: docker-compose.yml:compose.production.yml
+      COMPOSE_ENV_FILES: .env.production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build release images and migrate an ephemeral database
+        run: |
+          cp .env.example .env.production
+          sed -i 's/agenthub@example.local/agenthub@example.org/g' .env.production
+          docker compose config --quiet
+          docker compose build app frontend
+          docker compose up -d --wait postgres
+          docker compose run --rm --no-deps migrate alembic upgrade head
+          docker compose exec -T postgres createdb -U agenthub agenthub_test
+      - name: Run backend unit tests in the release image
+        run: |
+          docker compose run --rm --no-deps \
+            -e PHOENIX_COLLECTOR_ENDPOINT= \
+            -e TEST_DATABASE_URL=postgresql+asyncpg://agenthub:CHANGE_ME_database_password@postgres:5432/agenthub_test \
+            -v "$PWD/backend/tests:/app/tests:ro" migrate \
+            python -m pytest -c /app/pytest.ini /app/tests/unit -p no:cacheprovider
+      - name: Publish tested images to GHCR
+        id: publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in backend frontend; do
+            repo="ghcr.io/${GITHUB_REPOSITORY,,}-$service"
+            docker tag "agenthub-$service:$RELEASE_TAG" "$repo:$RELEASE_TAG"
+            docker push "$repo:$RELEASE_TAG"
+            digest=$(docker image inspect "$repo:$RELEASE_TAG" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$repo@sha256:" | head -1)
+            test -n "$digest"
+            echo "$service=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    needs: images
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PRODUCTION_CD_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: agenthub-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy verified images to the release host
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          USERNAME: ${{ vars.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/agenthub
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/agenthub \
+            "$USERNAME@$HOST" "sh -s -- '$GITHUB_SHA' '$BACKEND' '$FRONTEND'" <<'REMOTE'
+          set -eu
+          cd /srv/agenthub
+          git fetch origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$1" || { echo "Superseded release"; exit 1; }
+          git diff --quiet && git diff --cached --quiet || exit 1
+          git checkout --detach "$1"
+          sh deploy/release.sh "$2" "$3"
+          REMOTE
