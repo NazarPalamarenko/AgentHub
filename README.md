@@ -281,3 +281,7 @@ This roadmap separates a repeatable local demo from a product that can be offere
 ## License
 
 This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+
+## Server deployment
+
+[Single-host release, staging checks and backup recovery](deploy/README.md).

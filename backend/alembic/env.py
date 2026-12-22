@@ -13,8 +13,6 @@ from alembic import context
 import src.db.models
 from src.config import settings
 
-from src.config import settings
-print(repr(settings.DATABASE_URL))
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
@@ -23,7 +21,7 @@ sync_url = settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+ps
 
 config.set_main_option(
     "sqlalchemy.url",
-    sync_url
+    sync_url.replace("%", "%%")
 )
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
