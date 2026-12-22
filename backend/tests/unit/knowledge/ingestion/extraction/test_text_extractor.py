@@ -41,8 +41,7 @@ class TestTextExtractor:
 
         assert result.text == ""
 
-    def test_invalid_utf8_raises_unicode_decode_error(self):
+    def test_invalid_utf8_preserves_readable_text(self):
         raw_doc = make_raw_document(content=b"\xff\xfe\x00invalid")
 
-        with pytest.raises(UnicodeDecodeError):
-            TextExtractor().extract(raw_doc)
+        assert TextExtractor().extract(raw_doc).text == "\ufffd\ufffd\x00invalid"

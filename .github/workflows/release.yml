@@ -56,6 +56,7 @@ jobs:
       - name: Run backend unit tests in the release image
         run: |
           docker compose run --rm --no-deps \
+            -e PHOENIX_COLLECTOR_ENDPOINT= \
             -e TEST_DATABASE_URL=postgresql+asyncpg://agenthub:CHANGE_ME_database_password@postgres:5432/agenthub_test \
             -v "$PWD/backend/tests:/app/tests:ro" migrate \
             python -m pytest -c /app/pytest.ini /app/tests/unit -p no:cacheprovider

@@ -75,13 +75,14 @@ class TestCreate:
 
         assert response.status_code == 201
         assert response.json()["id"] == 5
-        service.create_profile.assert_awaited_once_with(as_admin, "agent", "desc", [1, 2], [3])
+        service.create_profile.assert_awaited_once_with(as_admin, "agent", "desc", [1, 2], [3], is_global=None)
 
-    async def test_regular_user_is_forbidden(self, client, service):
+    async def test_regular_user_creates_personal_agent(self, client, service, actor, fake):
+        service.create_profile.return_value = fake(AgentRead, id=5)
         response = await client.post("/agents", json=CREATE)
 
-        assert response.status_code == 403
-        service.create_profile.assert_not_awaited()
+        assert response.status_code == 201
+        service.create_profile.assert_awaited_once_with(actor, "agent", "desc", [1, 2], [3], is_global=None)
 
     @pytest.mark.parametrize("error,code", ERRORS)
     async def test_maps_errors(self, client, service, as_admin, error, code):

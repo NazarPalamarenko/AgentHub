@@ -20,14 +20,16 @@ def reranker():
 
 class TestRerankerInit:
 
-    def test_constructs_model_with_expected_kwargs(self):
+    @pytest.mark.parametrize("device, fp16", [("cpu", False), ("cuda", True)])
+    def test_constructs_model_with_expected_kwargs(self, device, fp16):
         with patch("src.rag.retrieval.reranker.FlagReranker") as mock_model_cls:
-            Reranker()
+            Reranker(device=device)
 
         mock_model_cls.assert_called_once()
         args, kwargs = mock_model_cls.call_args
         assert args == ("BAAI/bge-reranker-v2-m3",)
-        assert kwargs["use_fp16"] is True
+        assert kwargs["use_fp16"] is fp16
+        assert kwargs["device"] == device
 
     def test_default_top_n_is_five(self):
         with patch("src.rag.retrieval.reranker.FlagReranker"):

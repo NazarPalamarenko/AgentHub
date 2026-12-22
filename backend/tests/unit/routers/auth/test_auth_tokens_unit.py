@@ -30,9 +30,9 @@ def encode(secret=SECRET, **claims):
 
 
 @pytest.fixture
-def repo(module, monkeypatch):
+def repo(monkeypatch):
     mock = AsyncMock()
-    monkeypatch.setattr(module, "UserRepository", lambda session: mock)
+    monkeypatch.setattr(main_auth, "UserRepository", lambda session: mock)
     return mock
 
 
@@ -83,26 +83,31 @@ class TestCreateAndDecodeToken:
 
 
 class TestCreateAccessToken:
-    def test_is_an_access_token_for_the_user_valid_for_two_hours(self, module):
+    def test_is_an_access_token_for_the_user_valid_for_fifteen_minutes(self, module):
         token = module.create_access_token(42)
 
         payload = module.decode_token(token, module.TOKEN_TYPE_ACCESS)
         assert payload["sub"] == "42"
-        expected = datetime.now(timezone.utc) + timedelta(minutes=120)
+        expected = datetime.now(timezone.utc) + timedelta(minutes=15)
         assert abs(payload["exp"] - expected.timestamp()) < 30
 
 
+@pytest.fixture
+def http_request():
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace())
+
+
 class TestGetCurrentUser:
-    async def test_returns_user_for_valid_token(self, module, repo):
+    async def test_returns_user_for_valid_token(self, module, repo, http_request):
         user = SimpleNamespace(id=5)
-        repo.get_by_id.return_value = user
+        repo.get_auth_user_by_id.return_value = user
 
         result = await module.get_current_user(
-            token=module.create_access_token(5), session=object()
+            token=module.create_access_token(5), session=object(), request=http_request
         )
 
         assert result is user
-        repo.get_by_id.assert_awaited_once_with(5)
+        repo.get_auth_user_by_id.assert_awaited_once_with(5)
 
     @pytest.mark.parametrize(
         "make_token",
@@ -117,19 +122,19 @@ class TestGetCurrentUser:
         ],
         ids=["garbage", "wrong-key", "reset-token", "signup-token", "bad-sub", "no-sub", "expired"],
     )
-    async def test_rejects_invalid_tokens_with_401(self, module, repo, make_token):
+    async def test_rejects_invalid_tokens_with_401(self, module, repo, make_token, http_request):
         with pytest.raises(HTTPException) as exc:
-            await module.get_current_user(token=make_token(module), session=object())
+            await module.get_current_user(token=make_token(module), session=object(), request=http_request)
 
         assert exc.value.status_code == 401
         assert exc.value.headers == {"WWW-Authenticate": "Bearer"}
-        repo.get_by_id.assert_not_awaited()
+        repo.get_auth_user_by_id.assert_not_awaited()
 
-    async def test_rejects_token_of_deleted_user(self, module, repo):
-        repo.get_by_id.return_value = None
+    async def test_rejects_token_of_deleted_user(self, module, repo, http_request):
+        repo.get_auth_user_by_id.return_value = None
 
         with pytest.raises(HTTPException) as exc:
-            await module.get_current_user(token=module.create_access_token(5), session=object())
+            await module.get_current_user(token=module.create_access_token(5), session=object(), request=http_request)
 
         assert exc.value.status_code == 401
 
