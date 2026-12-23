@@ -123,6 +123,21 @@ bundle та експорт; для реєстрації відкрийте ли�
 
 ## Тести та обмеження
 
+### Легкий heartbeat healthcheck worker
+
+На VM `arq --check src.worker.arq_worker.WorkerSettings` повертав успіх,
+але займав 24 секунди. Docker переривав його після 10 секунд і позначав
+працюючий worker як unhealthy. Причина зайвої роботи: імпорт повного модуля
+worker тягне ML-бібліотеки навіть для перевірки heartbeat.
+
+Новий `src.worker.healthcheck.HealthCheckSettings` імпортує лише ARQ Redis
+settings та спільну назву черги. Стандартний механізм ARQ перевіряє той самий
+heartbeat у Redis; відсутній heartbeat як і раніше дає ненульовий exit code.
+Healthcheck у двох Compose-конфігураціях і фінальні перевірки release-скриптів
+використовують цей модуль. Таймаут не збільшено. Тести запускають окремий
+Python-процес, перевіряють обидва результати heartbeat й відсутність ML-імпортів.
+Це перевірка стандартного heartbeat ARQ, а не виконання тестового LLM-job.
+
 ### Перевірка Nginx перед публікацією
 
 Зайва закривальна дужка у `frontend/nginx.conf` спричиняла

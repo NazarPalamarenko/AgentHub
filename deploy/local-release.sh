@@ -30,7 +30,7 @@ dc stop frontend worker app
 dc up -d --no-build --wait --wait-timeout 120 postgres redis qdrant mailpit searxng
 dc run --rm --no-deps migrate alembic upgrade head
 dc up -d --no-deps --no-build --wait --wait-timeout 900 app worker frontend
-dc exec -T worker arq --check src.worker.arq_worker.WorkerSettings
+dc exec -T worker arq --check src.worker.healthcheck.HealthCheckSettings
 curl --fail --silent --show-error --max-time 30 http://127.0.0.1:18080/ >/dev/null
 curl --fail --silent --show-error --max-time 30 http://127.0.0.1:18080/api/ready >/dev/null
 printf '%s\n' "$RELEASE_TAG" > .local-deployed-sha

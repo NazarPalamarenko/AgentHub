@@ -19,5 +19,5 @@ esac
 dc run --rm --no-deps migrate python -m scripts.production_preflight
 dc stop gateway worker app
 dc up -d --no-build --wait --wait-timeout 600
-dc exec -T worker arq --check src.worker.arq_worker.WorkerSettings
+dc exec -T worker arq --check src.worker.healthcheck.HealthCheckSettings
 dc exec -T frontend wget -q -O /dev/null http://127.0.0.1/api/ready
