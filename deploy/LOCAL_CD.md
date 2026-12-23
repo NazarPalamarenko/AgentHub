@@ -123,6 +123,28 @@ bundle та експорт; для реєстрації відкрийте ли�
 
 ## Тести та обмеження
 
+### Виправлення MAIL_FROM для вже створеної конфігурації
+
+Ранні версії генератора записували `demo@agenthub.test`. Валідатор FastAPI-Mail
+відхиляє `.test`, тому API завершувався ще під час імпорту mail configuration,
+а healthcheck отримував `Connection refused`. Тепер використовуються
+`MAIL_FROM=demo@example.org` і `DEMO_ADMIN_EMAIL=demo-admin@example.org`.
+Листи, як і раніше, перехоплює Mailpit; реальна доставка не потрібна.
+CI перевіряє згенеровану конфігурацію через справжній `ConnectionConfig`
+всередині backend-образу (`deploy/check_local_mail.py`).
+
+Існуючий `.env.staging` автоматично не перезаписується. У VM виправте лише
+ці два старі значення, зберігши паролі та ключі:
+
+```bash
+cd /srv/agenthub
+sed -i 's/^MAIL_FROM=demo@agenthub\.test$/MAIL_FROM=demo@example.org/; s/^DEMO_ADMIN_EMAIL=demo-admin@agenthub\.test$/DEMO_ADMIN_EMAIL=demo-admin@example.org/' .env.staging
+```
+
+Потім у невдалому запуску Actions виберіть **Re-run failed jobs**. Для
+виправлення вже запущеного релізу достатньо цієї зміни конфігурації на VM;
+зміни генератора та CI слід окремо провести через PR.
+
 ```bash
 python3 -m unittest discover -s deploy -p 'test_*.py' -v
 ```

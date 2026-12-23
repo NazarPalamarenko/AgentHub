@@ -52,6 +52,10 @@ jobs:
           sed -i 's/agenthub@example.local/agenthub@example.org/g' .env.production
           docker compose config --quiet
           docker compose build app frontend
+          docker compose run --rm --no-deps \
+            -v "$PWD/deploy:/release-check/deploy:ro" \
+            -v "$PWD/.env.example:/release-check/.env.example:ro" migrate \
+            python /release-check/deploy/check_local_mail.py
           docker compose up -d --wait postgres
           docker compose run --rm --no-deps migrate alembic upgrade head
           docker compose exec -T postgres createdb -U agenthub agenthub_test

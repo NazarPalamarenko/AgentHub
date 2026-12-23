@@ -16,7 +16,7 @@ def create(root: Path) -> Path:
         "FRONTEND_URL": "http://localhost:18080",
         "MAIL_SERVER": "mailpit",
         "MAIL_PORT": "1025",
-        "MAIL_FROM": "demo@agenthub.test",
+        "MAIL_FROM": "demo@example.org",
         "MAIL_USERNAME": "",
         "MAIL_PASSWORD": "",
         "MAIL_STARTTLS": "false",
@@ -25,7 +25,7 @@ def create(root: Path) -> Path:
         "JUDGE_BASE_URL": "https://CHANGE_ME_judge_endpoint/v1",
         "JUDGE_MODEL": "CHANGE_ME_judge_model",
         "JUDGE_API_KEY": "CHANGE_ME_judge_key",
-        "DEMO_ADMIN_EMAIL": "demo-admin@agenthub.test",
+        "DEMO_ADMIN_EMAIL": "demo-admin@example.org",
         "DEMO_ADMIN_PASSWORD": secrets.token_hex(16),
     }
     lines = []
