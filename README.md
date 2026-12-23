@@ -64,7 +64,7 @@ The application shell and pages are in `frontend/src/pages/` and `frontend/src/l
 | `phoenix` | `127.0.0.1:6006` | Local OpenTelemetry traces and LLM/RAG spans |
 | `loki`, `alloy` | internal | Container log collection and storage |
 
-All host-published ports bind to loopback (`127.0.0.1`) for local development and interview demos. Internal service-to-service traffic stays on the Compose network. This Compose file still bind-mounts source code for development; use a separate hardened deployment, TLS, secret management, backups, and restricted admin access before any network-facing deployment.
+These ports describe the development Compose stack on Windows. They bind to loopback (`127.0.0.1`), and this stack bind-mounts source code. The Ubuntu VM used for local CD has separate PostgreSQL and Qdrant volumes; its web UI is reachable through an SSH tunnel at `http://localhost:18080`. The two installations do not share catalog or indexed data. See [Local CD](deploy/LOCAL_CD.md) for its service layout and setup.
 
 ---
 
@@ -199,54 +199,28 @@ npm run build
 
 ---
 
-## Product Readiness Roadmap
+## CI/CD and current deployment
 
-This roadmap separates a repeatable local demo from a product that can be offered to external users. The current Compose setup is intended for local development and demos; it is **not a production deployment**. Complete the phases in order and keep the acceptance checks as release gates.
+The [AgentHub CI/CD workflow](.github/workflows/release.yml) runs on pull requests and `main`:
 
-### Phase 1 — Repeatable demo / MVP
+| Stage | What it verifies or delivers |
+| --- | --- |
+| `frontend` | Installs dependencies, runs lint and Vitest. |
+| `images` | Checks local deployment scripts, builds both release images (including the frontend TypeScript build and Nginx configuration check), applies Alembic migrations to disposable PostgreSQL, and runs backend unit tests. On `main`, publishes both images to GHCR under the commit SHA and records their digests. |
+| `deploy-local` | When `LOCAL_CD_ENABLED=true`, pulls those digests to the Ubuntu VM, runs migrations, starts the stack, and checks the API, worker heartbeat, and frontend. It is skipped on pull requests. |
+| `deploy` | Separate SSH deployment for a prepared Linux server; runs only when `PRODUCTION_CD_ENABLED=true`. It has not been validated on a public server. |
 
-- [x] Provide an idempotent demo seed and a documented end-to-end smoke flow.
-- [x] Keep local Compose host ports bound to `127.0.0.1` and require an explicit Grafana password.
-- [x] Show a clear outcome when a selected pack has no relevant indexed sources.
+The VM deployment uses a self-hosted runner and private `.env.staging`. The frontend binds to the VM's loopback port `18080`; Mailpit binds to `18025`. From Windows, open a tunnel (replace `USER` with the Ubuntu account):
 
-**Exit criteria:** the demo can be repeated successfully from the documented starting state, the no-source case is understandable, and the presenter can explain each component shown.
+```powershell
+ssh -N -p 2222 -L 18080:127.0.0.1:18080 -L 18025:127.0.0.1:18025 USER@127.0.0.1
+```
 
-### Phase 2 — Public beta quality
+Then open `http://localhost:18080` for the app or `http://localhost:18025` for test email. This VM runs only while the host computer is on. The judge model currently runs in Docker on Windows; the VM reaches it through VirtualBox NAT. Local CD starts with a fresh catalog and index. Run the [demo seed and smoke flow](deploy/LOCAL_CD.md#перевірка-результату) or import a consistent PostgreSQL/Qdrant backup before demonstrating recommendations and grounded drafts. The seed creates domains, packs, an admin, and a bundle, but does not index documents or create skills and tools.
 
-- [ ] Add a CI pipeline for backend lint/type checks and tests, frontend lint/tests/build, database migration checks, and dependency/image vulnerability scanning.
-- [ ] Add browser-level end-to-end coverage for sign-up/sign-in, the bundle builder, draft review, and export, including empty, loading, and failure states.
-- [ ] Define and exercise retry, timeout, idempotency, and failure handling for ARQ jobs; expose failed jobs so they can be inspected and retried safely.
-- [ ] Review authorization and ownership checks for every user-owned resource; add tests for cross-user access and admin-only actions.
-- [ ] Document user-facing behavior and support procedures, including email setup, account recovery, source discovery, and known limits of grounded generation.
+CI, image publishing, and local deployment are implemented. A live workflow run must be green before claiming a specific release succeeded. The VM is an integration and interview demo environment, not a public service. Giving viewers SSH access would also give them host access; use a screen share for an interview.
 
-**Exit criteria:** changes are checked automatically, core flows have repeatable browser coverage, background failures are diagnosable, and user data boundaries have explicit tests.
-
-### Phase 3 — Production deployment and operations
-
-- [ ] Create a production deployment configuration separate from the development Compose file: immutable built images, no source-code bind mounts, private database/vector/monitoring networks, and only the required web entry point exposed.
-- [ ] Terminate HTTPS at a maintained reverse proxy or load balancer; configure production CORS, trusted hosts, secure cookies, and authenticated access to operational dashboards.
-- [ ] Move secrets to the deployment environment's secret manager, rotate credentials, and remove insecure defaults from every deployment path.
-- [ ] Set up automated PostgreSQL and Qdrant backups, retention policies, and scheduled restore drills with documented recovery objectives.
-- [ ] Define service-level indicators and alert thresholds for API errors/latency, worker queue age/failures, database and Qdrant availability, and LLM provider errors/limits. Route alerts to an actively monitored channel.
-- [ ] Set retention and deletion policies for accounts, generated content, logs, traces, and indexed source data; verify that account deletion removes or anonymizes associated records as intended.
-- [ ] Deploy through staging before production, with controlled Alembic migrations, rollback guidance, release notes, and a post-deploy smoke check.
-
-**Exit criteria:** a staging restore and release have been exercised, production services are not directly exposed, operators receive actionable alerts, and deployment/recovery steps are documented and tested.
-
-### Phase 4 — Ongoing product improvement
-
-- [ ] Collect user feedback on saved, edited, and discarded drafts with clear consent and a defined retention policy.
-- [ ] Build a reviewed evaluation dataset and run deterministic checks plus faithfulness/relevance evaluations when prompts or retrieval settings change.
-- [ ] Use trace and feedback evidence to prioritize quality improvements; do not treat LLM judge scores as a substitute for human review.
-- [ ] Track product adoption and operational cost with privacy-aware metrics, then prioritize improvements based on observed usage.
-
-**Exit criteria:** product changes are informed by reviewed user outcomes and repeatable quality checks, with data collection and retention documented.
-
-### Readiness labels
-
-- **Demo-ready:** Phase 1 exit criteria pass on the target demo machine.
-- **Public-beta-ready:** Phase 2 exit criteria pass and users are told the service is a beta with its current limits.
-- **Production-ready:** Phase 3 exit criteria pass in the intended deployment environment; a successful local Docker demo alone does not meet this bar.
+For a public service, the remaining work includes a public host and HTTPS, verified backups and restore, operational alerts, browser-level end-to-end checks, and a tested recovery path for failed releases. The [server deployment guide](deploy/README.md) describes the current single-host configuration and its limits.
 
 ---
 
@@ -282,8 +256,7 @@ This roadmap separates a repeatable local demo from a product that can be offere
 
 This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
 
-## Server deployment
+## Deployment guides
 
-[Single-host release, staging checks and backup recovery](deploy/README.md).
-
-[Local CD on an Ubuntu VM with a self-hosted GitHub runner](deploy/LOCAL_CD.md).
+- [Local CD on an Ubuntu VM](deploy/LOCAL_CD.md)
+- [Single-host server deployment and recovery](deploy/README.md)
