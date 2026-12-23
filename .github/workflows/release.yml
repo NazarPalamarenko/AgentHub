@@ -52,6 +52,7 @@ jobs:
           sed -i 's/agenthub@example.local/agenthub@example.org/g' .env.production
           docker compose config --quiet
           docker compose build app frontend
+          docker compose run --rm --no-deps frontend nginx -t
           docker compose run --rm --no-deps \
             -v "$PWD/deploy:/release-check/deploy:ro" \
             -v "$PWD/.env.example:/release-check/.env.example:ro" migrate \
