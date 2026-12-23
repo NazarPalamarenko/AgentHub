@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.local-deployed-sha
 
 # Local model weights are large and should not be committed
 models/*.gguf

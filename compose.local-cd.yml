@@ -1,0 +1,86 @@
+name: agenthub-local
+
+x-runtime: &runtime
+  FRONTEND_URL: http://localhost:18080
+  REDIS_URL: redis://redis:6379/0
+  PHOENIX_COLLECTOR_ENDPOINT: ""
+
+services:
+  migrate:
+    image: agenthub-backend:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+    env_file: ["${STAGING_ENV_FILE:-.env.staging}"]
+    environment: *runtime
+    command: [sh, -ec, "python -m scripts.production_preflight && alembic upgrade head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+  app:
+    image: agenthub-backend:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+    env_file: !override ["${STAGING_ENV_FILE:-.env.staging}"]
+    environment: *runtime
+    ports: !reset []
+    volumes: !override [hf_cache:/root/.cache/huggingface]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=4)"]
+      start_period: 180s
+  worker:
+    image: agenthub-backend:${RELEASE_TAG:?Set RELEASE_TAG}
+    env_file: !override ["${STAGING_ENV_FILE:-.env.staging}"]
+    environment: *runtime
+    volumes: !override [hf_cache:/root/.cache/huggingface]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      app: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, arq, --check, src.worker.arq_worker.WorkerSettings]
+      start_period: 180s
+      interval: 30s
+      timeout: 10s
+      retries: 3
+  frontend:
+    image: agenthub-frontend:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+    ports: !override ["127.0.0.1:18080:80"]
+  postgres:
+    ports: !reset []
+  qdrant:
+    ports: !reset []
+  searxng:
+    ports: !reset []
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET}
+    volumes: !override [./searxng/settings.yml:/etc/searxng/settings.yml:ro]
+  mailpit:
+    image: axllent/mailpit:v1.27.10
+    ports: ["127.0.0.1:18025:8025"]
+    restart: unless-stopped
+  llama-judge:
+    profiles: [local-judge]
+    ports: !reset []
+  prometheus:
+    profiles: [observability]
+    ports: !reset []
+  phoenix:
+    profiles: [observability]
+    ports: !reset []
+  grafana:
+    profiles: [observability]
+  loki:
+    profiles: [observability]
+  alloy:
+    profiles: [observability]
+
+volumes:
+  postgres_data: {name: agenthub-local_postgres_data}
+  redis_data: {name: agenthub-local_redis_data}
+  qdrant_data: {name: agenthub-local_qdrant_data}
+  hf_cache: {name: agenthub-local_hf_cache}
+  phoenix_data: {name: agenthub-local_phoenix_data}
+  prometheus_data: {name: agenthub-local_prometheus_data}
+  grafana_data: {name: agenthub-local_grafana_data}
+  loki_data: {name: agenthub-local_loki_data}
+  alloy_data: {name: agenthub-local_alloy_data}
