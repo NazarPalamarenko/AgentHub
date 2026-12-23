@@ -44,6 +44,8 @@ jobs:
       COMPOSE_ENV_FILES: .env.production
     steps:
       - uses: actions/checkout@v4
+      - name: Test local deployment scripts and Compose configuration
+        run: python3 -m unittest discover -s deploy -p 'test_*.py' -v
       - name: Build release images and migrate an ephemeral database
         run: |
           cp .env.example .env.production
@@ -75,6 +77,39 @@ jobs:
             test -n "$digest"
             echo "$service=$digest" >> "$GITHUB_OUTPUT"
           done
+
+  deploy-local:
+    needs: images
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.LOCAL_CD_ENABLED == 'true'
+    runs-on: [self-hosted, linux, x64, agenthub-local]
+    timeout-minutes: 45
+    environment: local-vm
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: agenthub-local
+      cancel-in-progress: false
+    steps:
+      - name: Deploy published images to the local VM
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BACKEND: ${{ needs.images.outputs.backend }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          cd /srv/agenthub
+          git fetch origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA" || { echo "Superseded release"; exit 1; }
+          git diff --quiet && git diff --cached --quiet || { echo "Tracked local edits prevent deployment"; exit 1; }
+          git checkout --detach "$GITHUB_SHA"
+          umask 077
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          sh deploy/local-release.sh "$BACKEND" "$FRONTEND"
 
   deploy:
     needs: images

@@ -285,3 +285,5 @@ This project is licensed under the MIT License — see [LICENSE](LICENSE) for de
 ## Server deployment
 
 [Single-host release, staging checks and backup recovery](deploy/README.md).
+
+[Local CD on an Ubuntu VM with a self-hosted GitHub runner](deploy/LOCAL_CD.md).
